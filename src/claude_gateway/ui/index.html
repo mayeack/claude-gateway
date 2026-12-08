@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Gateway</title>
+<style nonce="__NONCE__">
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1c232c; --line: #2a323d; --text: #e6edf3;
+    --muted: #8b98a8; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #58a6ff; --steer: #bc8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 22px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; }
+  h2 { font-size: 12px; margin: 0 0 10px; color: var(--muted); font-weight: 600; letter-spacing: .06em;
+       text-transform: uppercase; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .grid { display: grid; gap: 14px; }
+  .two { grid-template-columns: 1.15fr 1fr; }
+  .three { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 820px) { .two, .three { grid-template-columns: 1fr; } }
+  .switch-row { display: flex; align-items: center; gap: 18px; }
+  .switch { position: relative; width: 92px; height: 46px; border-radius: 23px; border: 1px solid var(--line);
+            background: #2a323d; cursor: pointer; padding: 0; flex: none; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 36px; height: 36px;
+                   border-radius: 50%; background: #c9d1d9; transition: transform .15s; }
+  .switch.on { background: var(--ok); border-color: var(--ok); }
+  .switch.on::after { transform: translateX(46px); background: #fff; }
+  .switch:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .state { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .state.on { color: var(--ok); }
+  .sub { color: var(--muted); margin-top: 3px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--muted); border: 0; padding: 8px 14px; cursor: pointer;
+                font: inherit; }
+  .seg button.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .mode-note { color: var(--muted); margin-top: 8px; }
+  .path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .node { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 8px 12px; }
+  .node .name { font-weight: 600; }
+  .node .what { color: var(--muted); font-size: 12px; }
+  .node.issue { border-color: var(--bad); }
+  .node.off { opacity: .45; }
+  .arrow { color: var(--muted); }
+  .stat .num { font-size: 26px; font-weight: 700; }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .issue-text { color: var(--bad); }
+  .warn-text { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.subject { color: var(--muted); max-width: 420px; overflow: hidden; text-overflow: ellipsis;
+               white-space: nowrap; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
+          border: 1px solid transparent; }
+  .pill.allow { color: var(--ok); border-color: #238636; }
+  .pill.observe { color: var(--accent); border-color: #1f6feb; }
+  .pill.error { color: var(--warn); border-color: #9e6a03; }
+  .pill.steer { color: var(--steer); border-color: #8957e5; }
+  .pill.deny { color: var(--bad); border-color: #da3633; }
+  .pill.soft { opacity: .7; border-style: dashed; }
+  .empty { color: var(--muted); padding: 14px 10px; }
+  .gap { margin-top: 14px; }
+  .foot { margin-top: 28px; color: var(--muted); font-size: 12px; }
+  .notice { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 10px 14px;
+            margin-bottom: 14px; display: none; }
+  .notice.show { display: block; }
+  code { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px;
+         font-size: 12.5px; }
+  /* Client Value Assistant */
+  [hidden] { display: none !important; }
+  td.when { white-space: nowrap; }
+  .cv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .cv-head h2 { margin: 0; font-size: 13px; color: var(--text); }
+  .cv-head .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel-2); color: var(--text);
+         border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px;
+         cursor: pointer; text-decoration: none; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #388bfd; }
+  .btn.confirm { border-color: var(--warn); color: var(--warn); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 980px) { .four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .four { grid-template-columns: 1fr; } }
+  .tile h3 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; letter-spacing: .06em;
+             text-transform: uppercase; }
+  .tile .big { font-size: 22px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+  .tile .big.ok { color: var(--ok); } .tile .big.warn { color: var(--warn); } .tile .big.bad { color: var(--bad); }
+  .tile .sub { font-size: 12.5px; }
+  .tile .btn { margin-top: 10px; }
+  .kv.tight { grid-template-columns: auto 1fr; font-size: 12.5px; gap: 3px 10px; }
+  .problem { color: var(--bad); margin-top: 10px; display: none; }
+  .problem.show { display: block; }
+  td.q { max-width: 380px; }
+  td .controls { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  td.num { white-space: nowrap; color: var(--muted); }
+  details.global { margin-top: 26px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  details.global > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px;
+                             padding: 14px 18px; color: var(--muted); font-weight: 600; }
+  details.global > summary::-webkit-details-marker { display: none; }
+  details.global > summary::before { content: "▸"; transition: transform .15s; }
+  details.global[open] > summary::before { transform: rotate(90deg); }
+  details.global > summary .tag { font-weight: 500; font-size: 12px; border: 1px solid var(--line);
+                                  border-radius: 10px; padding: 1px 8px; }
+  details.global > summary .why { font-weight: 400; font-size: 12px; }
+  .global-body { padding: 0 18px 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Claude Gateway</h1></header>
+
+  <div class="notice" id="notice"></div>
+
+  <section id="cv" hidden>
+    <div class="cv-head">
+      <h2>Client Value Assistant</h2>
+      <div class="actions">
+        <a class="btn" id="link-splunk" target="_blank" rel="noopener noreferrer" hidden>Splunk dashboards ↗</a>
+        <a class="btn" id="link-ao" target="_blank" rel="noopener noreferrer" hidden>Agent Observability ↗</a>
+        <button class="btn" id="restart" type="button">Restart gateway</button>
+      </div>
+    </div>
+    <div class="grid four">
+      <section class="panel tile">
+        <h3>Duo sign-in</h3>
+        <div class="big" id="duo-state">…</div>
+        <div class="sub" id="duo-sub"></div>
+        <button class="btn primary" id="signin" type="button" hidden>Sign in with Duo</button>
+      </section>
+      <section class="panel tile">
+        <h3>Clients</h3>
+        <div class="big" id="clients">…</div>
+        <div class="sub" id="clients-sub"></div>
+      </section>
+      <section class="panel tile">
+        <h3>Turns</h3>
+        <div class="big" id="cv-turns">0</div>
+        <div class="sub" id="cv-turns-sub"></div>
+      </section>
+      <section class="panel tile">
+        <h3>Delivery</h3>
+        <dl class="kv tight" id="delivery"></dl>
+      </section>
+    </div>
+    <div class="problem" id="cv-problem"></div>
+    <section class="panel gap">
+      <h2>Latest turns</h2>
+      <table>
+        <thead><tr><th>Time</th><th>Question</th><th>Client</th><th>Controls</th><th>Model</th><th>Tokens</th></tr></thead>
+        <tbody id="turns"></tbody>
+      </table>
+      <div class="empty" id="no-turns">No questions since the gateway started.</div>
+    </section>
+  </section>
+
+  <details class="global" id="global">
+    <summary><span>Every Claude Code session</span><span class="tag" id="global-tag">…</span>
+      <span class="why">the global switch; the Client Value Assistant does not use it</span></summary>
+    <div class="global-body">
+  <div class="grid two">
+    <section class="panel">
+      <h2>Switch</h2>
+      <div class="switch-row">
+        <button class="switch" id="switch" role="switch" aria-checked="false" aria-label="Gateway on or off"></button>
+        <div>
+          <div class="state" id="state">…</div>
+          <div class="sub" id="state-sub"></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>When a check fails</h2>
+      <div class="seg" role="group" aria-label="Mode">
+        <button id="mode-enforce" data-mode="enforce">Enforce</button>
+        <button id="mode-monitor" data-mode="monitor">Monitor</button>
+      </div>
+      <div class="mode-note" id="mode-note"></div>
+    </section>
+  </div>
+
+  <section class="panel gap">
+    <h2>Path of a turn</h2>
+    <div class="path" id="path"></div>
+  </section>
+
+  <div class="grid three gap">
+    <section class="panel stat"><div class="num" id="n-checks">0</div><div class="label">checks since the gateway started</div></section>
+    <section class="panel stat"><div class="num" id="n-blocked">0</div><div class="label" id="l-blocked">blocked</div></section>
+    <section class="panel stat"><div class="num" id="n-turns">0</div><div class="label">turns recorded</div></section>
+  </div>
+
+  <div class="grid two gap">
+    <section class="panel">
+      <h2>Claude Code</h2>
+      <dl class="kv" id="claude"></dl>
+    </section>
+    <section class="panel">
+      <h2>Checks</h2>
+      <dl class="kv" id="checks"></dl>
+    </section>
+  </div>
+
+  <section class="panel gap">
+    <h2>Latest decisions</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Stage</th><th>Decision</th><th>Control</th><th>Took</th><th>What</th></tr></thead>
+      <tbody id="decisions"></tbody>
+    </table>
+    <div class="empty" id="no-decisions">Nothing has been checked yet.</div>
+  </section>
+    </div>
+  </details>
+
+  <footer class="foot">Claude Gateway <span id="version"></span></footer>
+</main>
+
+<script nonce="__NONCE__">
+(function () {
+  "use strict";
+  // The token arrives once in the address fragment (never sent to a server),
+  // is kept for this tab only, and the address is cleaned.
+  var match = /[#&]t=([^&]+)/.exec(location.hash);
+  if (match) {
+    sessionStorage.setItem("gateway-token", decodeURIComponent(match[1]));
+    history.replaceState(null, "", location.pathname);
+  }
+  var token = sessionStorage.getItem("gateway-token") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  var STAGES = { prompt: "Question", tool_call: "Tool call", tool_result: "Tool result", response: "Answer" };
+  var WORDS = { allow: "passed", observe: "recorded", error: "not checked", steer: "sent back", deny: "blocked" };
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);   // text only, never markup
+    return node;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function notice(text) { var n = $("notice"); n.textContent = text || ""; n.classList.toggle("show", !!text); }
+  function clock(epoch) { return epoch ? new Date(epoch * 1000).toLocaleTimeString() : ""; }
+  function short(epoch) {
+    return epoch ? new Date(epoch * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  }
+
+  function api(path, body) {
+    var options = { headers: { "X-Claude-Gateway-Token": token }, cache: "no-store" };
+    if (body) {
+      options.method = "POST";
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return fetch(path, options).then(function (r) {
+      if (r.status === 403) throw new Error("locked");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function row(list, key, value, cls) {
+    list.appendChild(el("dt", "", key));
+    list.appendChild(el("dd", cls || "", value));
+  }
+
+  function renderStatus(s) {
+    $("version").textContent = "v" + s.version;
+    var sw = $("switch");
+    sw.classList.toggle("on", s.enabled);
+    sw.setAttribute("aria-checked", s.enabled ? "true" : "false");
+    $("state").textContent = s.enabled ? "On" : "Off";
+    $("state").classList.toggle("on", s.enabled);
+    $("state-sub").textContent = s.enabled
+      ? "Claude traffic goes through the checks."
+      : "Claude traffic goes straight to Claude, unchecked.";
+    ["enforce", "monitor"].forEach(function (m) { $("mode-" + m).classList.toggle("active", s.mode === m); });
+    $("mode-note").textContent = s.mode === "enforce"
+      ? "Enforce: the question, tool call or answer is stopped."
+      : "Monitor: it is logged and let through.";
+
+    var path = $("path");
+    clear(path);
+    var first = el("div", "node"); first.appendChild(el("div", "name", "Claude"));
+    first.appendChild(el("div", "what", "question, tool call, answer"));
+    path.appendChild(first);
+    (s.inspectors || []).forEach(function (i) {
+      path.appendChild(el("span", "arrow", "→"));
+      var node = el("div", "node" + (i.ok === false ? " issue" : "") + (s.enabled ? "" : " off"));
+      node.appendChild(el("div", "name", i.name));
+      var what = [];
+      if (i.controls && i.controls.transport) what.push("Controls: " + (i.controls.transport === "splunk_ao" ? "Agent Observability" : i.controls.transport));
+      if (i.traces && i.traces.sink) what.push("traces: " + (i.traces.sink === "splunk_ao" ? "Agent Observability" : i.traces.sink));
+      node.appendChild(el("div", "what", what.join(" · ") || i.type));
+      path.appendChild(node);
+    });
+    path.appendChild(el("span", "arrow", "→"));
+    var last = el("div", "node"); last.appendChild(el("div", "name", "Claude"));
+    last.appendChild(el("div", "what", "carries on, or is stopped"));
+    path.appendChild(last);
+
+    var c = s.counts || {};
+    $("n-checks").textContent = c.checks || 0;
+    if (s.mode === "monitor") {
+      $("n-blocked").textContent = c.monitor_deny || 0;
+      $("l-blocked").textContent = "would have been blocked (monitor mode)";
+    } else {
+      $("n-blocked").textContent = c.deny || 0;
+      $("l-blocked").textContent = "blocked";
+    }
+    $("n-turns").textContent = s.turns_recorded || 0;
+
+    var cc = s.claude_code || {}, claude = $("claude");
+    clear(claude);
+    var installed = (cc.installed || []).length, missing = (cc.missing || []).length;
+    if (!installed) row(claude, "Connection", "Not connected. Run: claude-gateway install", "warn-text");
+    else if (missing) row(claude, "Connection", "Partly connected, missing: " + cc.missing.join(", "), "warn-text");
+    else row(claude, "Connection", "Connected (" + installed + " hook events)");
+    row(claude, "Settings file", cc.settings || "");
+    if (cc.hooks_disabled) row(claude, "Problem", "disableAllHooks is set, so no hook runs", "issue-text");
+    row(claude, "Sessions seen", s.sessions || 0);
+    row(claude, "Checked", [["prompts", "questions"], ["tool_calls", "tool calls"], ["tool_results", "tool results"], ["answers", "answers"]]
+      .filter(function (p) { return s.config && s.config.checks && s.config.checks[p[0]]; })
+      .map(function (p) { return p[1]; }).join(", "));
+
+    var checks = $("checks");
+    clear(checks);
+    (s.inspectors || []).forEach(function (i, n) {
+      row(checks, (n + 1) + ". " + i.name, (i.ok === false ? "Needs attention" : "OK") + " · if it cannot answer: " + (i.fail_mode === "closed" ? "block" : "let through"), i.ok === false ? "issue-text" : "");
+      [i.error, i.controls && i.controls.last_error, i.traces && i.traces.last_error].forEach(function (problem) {
+        if (problem) row(checks, "", problem, "issue-text");
+      });
+    });
+    if (!(s.inspectors || []).length) row(checks, "None", "No check is configured, so everything passes.", "warn-text");
+  }
+
+  // ------------------------------------------------ Client Value Assistant
+  var restarting = false, restartArmed = null;
+  var OUTCOME = { allow: ["passed", "allow"], steer: ["corrected", "steer"], error: ["not checked", "error"],
+                  interrupted: ["stopped", "observe"], open: ["in progress", "observe"] };
+
+  function ago(epoch) {
+    var s = Math.max(0, Math.round(Date.now() / 1000 - epoch));
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    return Math.round(s / 3600) + " h ago";
+  }
+  function kilo(n) { n = n || 0; return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n); }
+  function modelName(m) {
+    var parts = String(m || "").replace(/^claude-/, "").split("-");
+    if (!parts[0]) return "";
+    return parts[0].charAt(0).toUpperCase() + parts[0].slice(1) + " " + parts.slice(1).join(".");
+  }
+  function setLink(id, url) {
+    var a = $(id), good = typeof url === "string" && url.indexOf("https://") === 0;
+    a.hidden = !good;
+    if (good) a.href = url;
+  }
+  function outcomeOf(t) {
+    if (t.outcome === "block") return t.block_stage === "response" ? ["withheld", "deny"] : ["refused", "deny"];
+    return OUTCOME[t.outcome] || [t.outcome, "observe"];
+  }
+
+  function renderCV(s) {
+    var cv = s.client_value;
+    $("cv").hidden = !cv;
+    var cc = s.claude_code || {}, connected = (cc.installed || []).length > 0;
+    $("global-tag").textContent = (connected ? "Connected" : "Not connected") + " · switch " + (s.enabled ? "on" : "off");
+    if (!cv) { $("global").open = true; return; }
+
+    var duo = cv.duo_sign_in || {};
+    var st = $("duo-state"), sub = $("duo-sub"), btn = $("signin");
+    st.className = "big";
+    if (!duo.configured) {
+      st.textContent = "Not set up"; st.classList.add("warn");
+      sub.textContent = "Run once: claude-gateway client-value keys";
+      btn.hidden = true;
+    } else if (duo.signed_in) {
+      st.textContent = "Signed in"; st.classList.add("ok");
+      sub.textContent = "as " + duo.username + " until " + short(duo.until);
+      btn.hidden = true;
+    } else {
+      st.textContent = "Signed out"; st.classList.add("warn");
+      sub.textContent = "Questions are refused until " + (duo.username || "you") + " signs in.";
+      btn.hidden = false;
+    }
+    if (duo.last_error) sub.textContent += " Last problem: " + duo.last_error;
+
+    var cl = cv.clients || {}, cbig = $("clients"), csub = $("clients-sub");
+    cbig.className = "big";
+    if (!cl.read) {
+      cbig.textContent = "—";
+      csub.textContent = "Read from your Duo groups at your next question.";
+    } else if (cl.check === "not_found") {
+      cbig.textContent = "None"; cbig.classList.add("bad");
+      csub.textContent = "Duo has no user named " + (duo.username || "") + ".";
+    } else if (cl.check === "unavailable") {
+      cbig.textContent = "Unknown"; cbig.classList.add("bad");
+      csub.textContent = "Duo did not answer: " + (cl.error || "no reason given");
+    } else {
+      cbig.textContent = (cl.clients || []).length ? cl.clients.join(", ") : "None";
+      if (!(cl.clients || []).length) cbig.classList.add("warn");
+      csub.textContent = "from Duo groups " + ((cl.groups || []).join(", ") || "(none)") + " · " +
+        (cl.check === "stale" ? "Duo did not answer; groups from " + ago(cl.at) : "checked " + ago(cl.at));
+    }
+
+    $("cv-turns").textContent = cv.turns_recorded || 0;
+    var last = cv.last_turn || {};
+    $("cv-turns-sub").textContent = last.at ? "last at " + short(last.at) : "none since the gateway started at " + short(s.started_at);
+
+    var dl = $("delivery");
+    clear(dl);
+    var ev = cv.events, tr = cv.traces, ctl = cv.controls || {};
+    if (ev) row(dl, "Splunk", kilo(ev.sent) + (ev.sent === 1 ? " event sent" : " events sent") + (ev.failed ? ", " + ev.failed + " failed" : ""), ev.failed ? "warn-text" : "");
+    else row(dl, "Splunk", "off");
+    if (tr) row(dl, "Traces", kilo(tr.turns_logged) + " to Agent Observability" + (tr.dropped ? ", " + tr.dropped + " dropped" : ""), tr.dropped ? "warn-text" : "");
+    else row(dl, "Traces", "off");
+    row(dl, "Controls", (ctl.configured ? kilo(ctl.evaluations) + (ctl.evaluations === 1 ? " check" : " checks") + (ctl.bound === false && ctl.evaluations ? ", not bound" : "") : "not configured"),
+        ctl.configured ? "" : "warn-text");
+
+    var problems = [cv.problem, ev && ev.last_error && "Splunk: " + ev.last_error, tr && tr.last_error && "Traces: " + tr.last_error,
+                    ctl.last_error && "Controls: " + ctl.last_error].filter(Boolean);
+    $("cv-problem").textContent = problems.join(" · ");
+    $("cv-problem").classList.toggle("show", problems.length > 0);
+
+    setLink("link-splunk", (cv.links || {}).splunk);
+    setLink("link-ao", (cv.links || {}).ao);
+
+    var body = $("turns"), turns = cv.recent || [];
+    clear(body);
+    $("no-turns").style.display = turns.length ? "none" : "block";
+    turns.forEach(function (t) {
+      var trow = el("tr");
+      trow.appendChild(el("td", "when", short(t.at)));
+      var q = el("td", "q subject", t.question || "");
+      q.title = t.question || "";
+      trow.appendChild(q);
+      trow.appendChild(el("td", "", t.client || "—"));
+      var cell = el("td"), o = outcomeOf(t);
+      cell.appendChild(el("span", "pill " + o[1], o[0]));
+      var names = [];
+      [t.pre, t.post].forEach(function (v) {
+        (v && v.controls || []).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+      });
+      if (names.length) cell.appendChild(el("div", "controls", names.join(", ")));
+      trow.appendChild(cell);
+      trow.appendChild(el("td", "num", modelName(t.model) || "—"));
+      trow.appendChild(el("td", "num", t.input_tokens || t.output_tokens ? kilo(t.input_tokens) + " in · " + kilo(t.output_tokens) + " out" : "—"));
+      body.appendChild(trow);
+    });
+  }
+
+  function renderDecisions(list) {
+    var body = $("decisions");
+    clear(body);
+    $("no-decisions").style.display = list.length ? "none" : "block";
+    list.forEach(function (d) {
+      var tr = el("tr");
+      tr.appendChild(el("td", "", clock(d.at)));
+      tr.appendChild(el("td", "", STAGES[d.stage] || d.stage));
+      var cell = el("td");
+      var soft = !d.enforced && (d.decision === "deny" || d.decision === "steer");
+      cell.appendChild(el("span", "pill " + d.decision + (soft ? " soft" : ""), (soft ? "would be " : "") + (WORDS[d.decision] || d.decision)));
+      tr.appendChild(cell);
+      tr.appendChild(el("td", "", (d.matched || []).join(", ") || (d.errors || []).join("; ") || "—"));
+      tr.appendChild(el("td", "", Math.round(d.duration_ms || 0) + " ms"));
+      var subject = el("td", "subject", d.subject || "");
+      subject.title = d.message || "";
+      tr.appendChild(subject);
+      body.appendChild(tr);
+    });
+  }
+
+  function refresh() {
+    if (!token) {
+      notice("This page needs the gateway's token. Open it from the Claude Gateway app (or run: claude-gateway ui).");
+      return;
+    }
+    Promise.all([api("/api/status"), api("/api/decisions?limit=60")]).then(function (r) {
+      if (restarting && r[0].pid === restarting) return;          // the old process is still answering
+      restarting = false;
+      notice("");
+      renderStatus(r[0]);
+      renderCV(r[0]);
+      renderDecisions(r[1].decisions || []);
+    }).catch(function (e) {
+      if (e.message === "locked") notice("The token this tab holds is not accepted. Open the page again from the Claude Gateway app.");
+      else if (restarting) notice("Restarting the gateway… this page reconnects by itself.");
+      else notice("The gateway is not answering. Open the Claude Gateway app to start it.");
+    });
+  }
+
+  $("signin").addEventListener("click", function () {
+    // Opened at once, so the browser treats it as the click's own window; pointed at Duo when the link arrives.
+    var w = window.open("about:blank", "_blank");
+    api("/api/cv/signin-link", {}).then(function (r) {
+      if (w) { w.opener = null; w.location.href = r.url; } else { location.href = r.url; }
+    }).catch(function () {
+      if (w) w.close();
+      notice("The gateway could not start a Duo sign-in. Ask a question in the Client Value Assistant folder for a link instead.");
+    });
+  });
+
+  $("restart").addEventListener("click", function () {
+    var b = $("restart");
+    if (!restartArmed) {
+      b.textContent = "Click again to restart · signs you out of Duo";
+      b.classList.add("confirm");
+      restartArmed = setTimeout(function () {
+        restartArmed = null; b.textContent = "Restart gateway"; b.classList.remove("confirm");
+      }, 5000);
+      return;
+    }
+    clearTimeout(restartArmed); restartArmed = null;
+    b.textContent = "Restart gateway"; b.classList.remove("confirm");
+    api("/api/status").then(function (st) {
+      return api("/api/restart", {}).then(function () {
+        restarting = st.pid;
+        notice("Restarting the gateway… this page reconnects by itself.");
+      });
+    }).catch(function () { notice("The gateway could not be restarted from here."); });
+  });
+
+  $("switch").addEventListener("click", function () {
+    var turnOn = !$("switch").classList.contains("on");
+    api("/api/state", { enabled: turnOn }).then(renderStatus).catch(refresh);
+  });
+  ["enforce", "monitor"].forEach(function (m) {
+    $("mode-" + m).addEventListener("click", function () {
+      api("/api/state", { mode: m }).then(renderStatus).catch(refresh);
+    });
+  });
+
+  refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

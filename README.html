@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Gateway</title>
+<style>
+:root { color-scheme: light dark; --text: #1c2128; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+        --accent: #0969da; --page: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #e6edf3; --muted: #9198a1; --line: #3d444d; --soft: #151b23; --accent: #4493f8; --page: #0d1117; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text);
+       font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+main { max-width: 920px; margin: 0 auto; padding: 40px 24px 80px; }
+h1 { font-size: 2em; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+h2 { font-size: 1.4em; margin: 44px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+p, ul, table, pre { margin: 0 0 16px; }
+ul { padding-left: 26px; }
+li { margin: 6px 0; }
+a { color: var(--accent); }
+code { font: 0.875em/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+       background: var(--soft); border-radius: 5px; padding: 0.15em 0.4em; }
+pre { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+pre code { background: none; padding: 0; font-size: 0.85em; }
+table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--line); padding: 7px 12px; text-align: left; vertical-align: top; }
+th { background: var(--soft); font-weight: 600; }
+td code { white-space: nowrap; }
+nav { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin: 0 0 28px; }
+nav strong { display: block; margin-bottom: 6px; }
+nav ul { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+nav li { margin: 2px 0; }
+@media (max-width: 640px) { nav ul { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+<h1 id="claude-gateway">Claude Gateway</h1>
+<p>A small program that runs on your Mac and stands between you and Claude Code. While its switch is on, your question, every tool Claude wants to run, and Claude's answer are each checked before they go any further.</p>
+<p>The first check is Splunk Agent Observability: its Controls decide what is blocked, and every turn is logged to an Agent stream for its evaluators to score. Other services (Cisco AI Defense, Cisco Duo) are added as one class and one block of settings.</p>
+<nav><strong>Contents</strong><ul><li><a href="#how-a-turn-flows">How a turn flows</a></li><li><a href="#what-it-covers">What it covers</a></li><li><a href="#quick-start">Quick start</a></li><li><a href="#the-switch-the-modes-and-what-happens-when-something-is-down">The switch, the modes, and what happens when something is down</a></li><li><a href="#the-starter-controls">The starter Controls</a></li><li><a href="#connect-splunk-agent-observability">Connect Splunk Agent Observability</a></li><li><a href="#add-another-check-cisco-ai-defense-cisco-duo-anything-with-an-api">Add another check: Cisco AI Defense, Cisco Duo, anything with an API</a></li><li><a href="#claude-as-the-client-value-assistant">Claude as the Client Value Assistant</a></li><li><a href="#commands">Commands</a></li><li><a href="#where-things-are">Where things are</a></li><li><a href="#limits">Limits</a></li><li><a href="#what-was-verified-and-what-was-not">What was verified, and what was not</a></li><li><a href="#development">Development</a></li></ul></nav><h2 id="how-a-turn-flows">How a turn flows</h2>
+<pre><code>You ask a question
+   |
+   v  1. Question check ......... fails: the model never sees it, and you are told why
+The model reads it
+   |
+   v  2. Tool check, per tool ... fails: the tool does not run, and the model is told why
+Tools run
+   |
+   v  3. Answer check ........... fails: you see a &quot;withheld&quot; notice in place of the answer
+You see the answer                (a Control can also send it back to be rewritten)
+   |
+   v  4. The whole turn is logged with every decision, for the evaluators to score
+</code></pre>
+<p>At each check the gateway asks every configured service in the order they are listed. The first one that refuses stops the list, so a later service never sees traffic an earlier one refused.</p>
+<p>It works through Claude Code's hooks. <code>claude-gateway install</code> adds nine hook entries to Claude Code's settings file. Each calls a small script that asks the gateway on <code>127.0.0.1</code> and hands its answer back to Claude Code. Your Claude login and the connection to the model are not rerouted.</p>
+<p>On this Mac the global hooks are not installed: the gateway is used through one folder, the Client Value Assistant, where Claude stands in for the PseudoCo Assistant (see <a href="#claude-as-the-client-value-assistant">Claude as the Client Value Assistant</a>). <code>claude-gateway install</code> puts the global hooks back.</p>
+<h2 id="what-it-covers">What it covers</h2>
+<table>
+<thead>
+<tr>
+<th>Covered</th>
+<th>Not covered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code in a terminal (<code>claude</code>)</td>
+<td>The Chat tab of the Claude desktop app</td>
+</tr>
+<tr>
+<td>The Code tab of the Claude desktop app</td>
+<td>claude.ai in a browser, and the mobile apps</td>
+</tr>
+<tr>
+<td>The IDE extensions (same settings file; not tested yet)</td>
+<td>Claude Code sessions that run in the cloud</td>
+</tr>
+</tbody>
+</table>
+<p>The right-hand column has no hook mechanism on your machine, so the gateway never sees that traffic.</p>
+<h2 id="quick-start">Quick start</h2>
+<p>Put the command on your PATH once:</p>
+<pre><code class="language-bash">ln -s ~/claude-gateway/.venv/bin/claude-gateway ~/.local/bin/claude-gateway
+</code></pre>
+<p>Then:</p>
+<pre><code class="language-bash">claude-gateway setup
+</code></pre>
+<pre><code class="language-bash">claude-gateway start
+</code></pre>
+<pre><code class="language-bash">claude-gateway install
+</code></pre>
+<pre><code class="language-bash">claude-gateway on
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>setup</code></td>
+<td>Creates <code>~/.claude-gateway</code> with the settings file, a private token and the hook script</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td>Runs the gateway on <code>127.0.0.1:8787</code></td>
+</tr>
+<tr>
+<td><code>install</code></td>
+<td>Connects Claude Code: adds the hooks to <code>~/.claude/settings.json</code> and keeps a copy of the file as it was. <code>install --dry-run</code> only shows what it would add</td>
+</tr>
+<tr>
+<td><code>on</code></td>
+<td>The switch. Until it is on, the hooks do nothing</td>
+</tr>
+</tbody>
+</table>
+<p>Now try it in Claude Code. Each test phrase triggers one starter Control:</p>
+<table>
+<thead>
+<tr>
+<th>Type this in Claude Code</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gateway test: block this prompt</code></td>
+<td>The question is blocked. The model is never called</td>
+</tr>
+<tr>
+<td><code>Run this exact command: echo gateway-test-block-tool</code></td>
+<td>The command is refused, and Claude says why</td>
+</tr>
+<tr>
+<td><code>Reply with exactly: gateway test: withhold this answer</code></td>
+<td>A "withheld" notice in place of the answer</td>
+</tr>
+<tr>
+<td><code>Reply with exactly: gateway test: steer this answer</code></td>
+<td>The answer is sent back and Claude writes it again</td>
+</tr>
+</tbody>
+</table>
+<p>See what was decided:</p>
+<pre><code class="language-bash">claude-gateway status
+</code></pre>
+<pre><code class="language-bash">claude-gateway decisions
+</code></pre>
+<pre><code class="language-bash">claude-gateway ui
+</code></pre>
+<p><code>ui</code> opens a status page with the switch, the mode, the checks and the latest decisions.</p>
+<h3 id="without-the-terminal-macos">Without the terminal (macOS)</h3>
+<p>Two commands, run once, and the gateway needs no terminal from then on:</p>
+<pre><code class="language-bash">claude-gateway autostart on
+</code></pre>
+<pre><code class="language-bash">claude-gateway app install
+</code></pre>
+<ul>
+<li><strong><code>autostart on</code></strong> adds a login item, <code>~/Library/LaunchAgents/com.yeack.claude-gateway.plist</code>. macOS starts the gateway when you log in, and starts it again if it stops. While the login item is there, <code>start</code>, <code>stop</code> and <code>restart</code> go through it: <code>stop</code> keeps the gateway stopped until <code>start</code> or your next login. <code>autostart off</code> removes the login item and leaves the gateway running until the Mac restarts. macOS says a background item was added, and lists it under Login Items in System Settings.</li>
+<li><strong><code>app install</code></strong> builds <code>~/Applications/Claude Gateway.app</code> on this Mac with macOS's own tools; nothing is downloaded. Open it from Spotlight or Launchpad, or keep it in the Dock. It starts the gateway if it is not running, then opens the status page with the token in place, as <code>ui</code> does. If something is wrong, it says why in a dialog. <code>app remove</code> deletes it.</li>
+</ul>
+<p>With the Client Value Assistant set up, the status page leads with it: your Duo sign-in, with a <strong>Sign in with Duo</strong> button when you are signed out; the clients your Duo groups give you; the last ten turns with what the Controls decided, the model and the tokens; what reached Splunk and Agent Observability; links to the Client Value app in Splunk and to Agent Observability; and a <strong>Restart gateway</strong> button. The global switch and its panels are in a closed section at the bottom. The Splunk link is the Client Value app's Home on the stack the collector file points at, and the Agent Observability link opens Splunk Observability Cloud for the realm; set <code>splunk_url</code> or <code>ao_url</code> under <code>[client_value]</code> to point either somewhere else, such as the Client Value Agent stream itself.</p>
+<p>A restart, from the button, <code>restart</code>, a crash or a Mac restart, signs you out of Duo: the sign-in is held in the gateway's memory only. Your next question, or the page's button, gives you a new link.</p>
+<p>You can also try a check without Claude:</p>
+<pre><code>$ claude-gateway simulate tool &quot;rm -rf ~&quot;
+BLOCKED   (1 ms, enforce mode)
+  This command could erase data, so the gateway did not run it.
+  agent_observability: deny (gateway-block-destructive-command [deny]) via local
+</code></pre>
+<h2 id="the-switch-the-modes-and-what-happens-when-something-is-down">The switch, the modes, and what happens when something is down</h2>
+<ul>
+<li><strong>Switch.</strong> <code>claude-gateway on</code> and <code>claude-gateway off</code>. Off means every hook returns at once and Claude behaves as if the gateway were not installed.</li>
+<li><strong>Mode.</strong> <code>claude-gateway mode enforce</code> blocks what fails a check. <code>claude-gateway mode monitor</code> runs every check and logs what would have been blocked, and blocks nothing.</li>
+</ul>
+<p>Two settings in <code>~/.claude-gateway/config.toml</code> decide what happens when something cannot answer:</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Setting</th>
+<th>Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A check cannot answer: service down, token refused, too slow</td>
+<td><code>fail_mode</code> on that check</td>
+<td><code>closed</code></td>
+<td><code>closed</code> blocks the traffic. <code>open</code> lets it through and counts the failure</td>
+</tr>
+<tr>
+<td>The switch is on but the gateway is not running</td>
+<td><code>unreachable</code> under <code>[gateway]</code></td>
+<td><code>allow</code></td>
+<td><code>allow</code> lets Claude carry on unchecked. <code>block</code> stops Claude with a message that says how to fix it</td>
+</tr>
+</tbody>
+</table>
+<p>For the strict reading, "nothing reaches me unless every check said yes", set <code>unreachable = "block"</code> and keep <code>fail_mode = "closed"</code>. Know the cost first: with <code>block</code>, a gateway that is not running also stops Claude's tools, so Claude cannot restart it for you. You run <code>claude-gateway start</code> (or <code>off</code>) yourself in a terminal.</p>
+<p>The gateway does not start at login unless you add the login item (<code>claude-gateway autostart on</code>, see "Without the terminal"). Without it, run <code>claude-gateway start</code> after restarting the Mac, or open the Claude Gateway app. <code>claude-gateway status</code> warns when the switch is on and the gateway is not running.</p>
+<h2 id="the-starter-controls">The starter Controls</h2>
+<p>Out of the box the gateway evaluates ten Controls on this machine. Nothing leaves the Mac.</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gateway-block-credential-in-prompt</code></td>
+<td>A question that carries a credential does not reach the model</td>
+</tr>
+<tr>
+<td><code>gateway-block-destructive-command</code></td>
+<td>Shell commands that erase a disk or a home folder do not run</td>
+</tr>
+<tr>
+<td><code>gateway-block-credential-file</code></td>
+<td>Files that hold credentials are not opened or written</td>
+</tr>
+<tr>
+<td><code>gateway-block-credential-command</code></td>
+<td>Shell commands that print stored credentials do not run</td>
+</tr>
+<tr>
+<td><code>gateway-withhold-credential-in-answer</code></td>
+<td>An answer that carries a credential is not shown</td>
+</tr>
+<tr>
+<td><code>gateway-observe-prompts</code></td>
+<td>Records every question, and blocks nothing</td>
+</tr>
+<tr>
+<td><code>gateway-test-...</code> (four)</td>
+<td>The test phrases above. <code>test_controls = false</code> in the check's settings leaves them out</td>
+</tr>
+</tbody>
+</table>
+<p>They are ordinary Agent Observability Control definitions, in <code>src/claude_gateway/inspectors/agent_observability/definitions.py</code>.</p>
+<p>What a Control's decision does:</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>On a question</th>
+<th>On a tool call</th>
+<th>On an answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deny</code></td>
+<td>Blocked</td>
+<td>Does not run</td>
+<td>Withheld</td>
+</tr>
+<tr>
+<td><code>steer</code></td>
+<td>Goes through, with the Control's guidance given to the model</td>
+<td>Held, and the model gets the guidance</td>
+<td>Sent back to be rewritten, up to twice, then withheld</td>
+</tr>
+<tr>
+<td><code>observe</code></td>
+<td>Recorded</td>
+<td>Recorded</td>
+<td>Recorded</td>
+</tr>
+</tbody>
+</table>
+<h2 id="connect-splunk-agent-observability">Connect Splunk Agent Observability</h2>
+<p>There are two halves, and each has its own setting on the <code>agent_observability</code> check: who decides (<code>controls</code>) and where turns are logged (<code>traces</code>).</p>
+<p><strong>1. Tokens.</strong> Put them in <code>~/.claude-gateway/secrets.env</code>. The file is private to you and the gateway never prints what is in it.</p>
+<pre><code>SPLUNK_AO_O11Y_API_TOKEN=...
+SPLUNK_AO_O11Y_TOKEN=...
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SPLUNK_AO_O11Y_API_TOKEN</code></td>
+<td>An Observability Cloud API token with the <code>agent_observability_admin</code> capability. Evaluates Controls, and reads the project and the Agent stream</td>
+</tr>
+<tr>
+<td><code>SPLUNK_AO_O11Y_TOKEN</code></td>
+<td>An Observability Cloud ingest token. Logs turns to the Agent stream</td>
+</tr>
+</tbody>
+</table>
+<p><strong>2. Where.</strong> In <code>config.toml</code>, set <code>realm</code>, <code>project</code> and <code>stream</code> on the check. The defaults are <code>us1</code>, <code>Claude Gateway</code> and <code>Claude Code</code>.</p>
+<p><strong>3. Let Agent Observability's Controls decide.</strong> Every setup command reports first and changes nothing until you add <code>--apply</code>.</p>
+<pre><code class="language-bash">claude-gateway ao check
+</code></pre>
+<pre><code class="language-bash">claude-gateway ao stream --apply
+</code></pre>
+<pre><code class="language-bash">claude-gateway ao controls --apply --enable
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ao check</code></td>
+<td>Read-only. Tests the connection and lists every Control bound to the stream, with the Claude traffic each one can act on</td>
+</tr>
+<tr>
+<td><code>ao check --probe</code></td>
+<td>Also asks the Controls server one test question, and says how long the answer took. This registers the gateway on the stream as the agent <code>claude-gateway</code></td>
+</tr>
+<tr>
+<td><code>ao stream</code></td>
+<td>Says whether the Agent stream exists. With <code>--apply</code>, creates it if it is missing</td>
+</tr>
+<tr>
+<td><code>ao controls</code></td>
+<td>Says what it would create. With <code>--apply</code>, creates the starter Controls and binds them to the stream, switched off. With <code>--enable</code> as well, switches the bindings on</td>
+</tr>
+<tr>
+<td><code>ao remove</code></td>
+<td>With <code>--apply</code>, unbinds and deletes only the Controls the gateway created (names that start with <code>gateway-</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Then set <code>controls = "splunk_ao"</code> and run <code>claude-gateway restart</code>. From then on the Controls bound to that Agent stream decide, including any you write in the Controls page.</p>
+<p><strong>Sharing a stream with another application.</strong> <code>project</code> and <code>stream</code> can name a stream that another application already logs to. A Control only acts on the steps its scope names, and the gateway registers under its own agent name, so the two do not disturb each other:</p>
+<ul>
+<li>The other application's Controls do not act on Claude traffic unless their scope covers the gateway's steps. <code>ao check</code> shows this for each Control.</li>
+<li>The gateway's Controls are scoped to its own steps (the LLM step <code>chat</code> and tool steps named after Claude's tools), so they do not act on the other application's traffic.</li>
+</ul>
+<p>What does change in that stream: Claude's turns are listed beside the other application's, the stream's evaluators are applied to them too, and any Controls you bind for the gateway appear on its Controls page. Everyone who can open the stream can read those turns.</p>
+<p><strong>4. Log turns for the evaluators.</strong> Set <code>traces = "splunk_ao"</code> and restart. Each turn becomes one trace in the Agent stream:</p>
+<table>
+<thead>
+<tr>
+<th>Span</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workflow <code>claude_code_turn</code></td>
+<td>Your question, and what you were shown</td>
+</tr>
+<tr>
+<td>LLM <code>chat</code></td>
+<td>Your question and the model's own answer, the model name and token counts. The evaluators score this</td>
+</tr>
+<tr>
+<td>Tool, one per tool call</td>
+<td>The arguments and the result. Status 403 when a Control refused it</td>
+</tr>
+<tr>
+<td>Control, one per decision</td>
+<td>Which Control, deny / steer / observe, and whether it matched</td>
+</tr>
+</tbody>
+</table>
+<p><code>claude-gateway status</code> shows how many turns were logged and how many were not delivered, with the reason.</p>
+<p><strong>What is sent.</strong> Before any check sees anything, recognisable secrets are replaced with <code>[REDACTED:&lt;kind&gt;]</code>, your home folder is written as <code>~</code>, and long text is cut. The <code>[redaction]</code> settings control this.</p>
+<p><strong>Writing your own Controls.</strong> This is how Claude traffic maps onto a Control's scope:</p>
+<table>
+<thead>
+<tr>
+<th>Traffic</th>
+<th>Step</th>
+<th>Stage</th>
+<th>Where the text is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your question</td>
+<td>LLM step <code>chat</code></td>
+<td><code>pre</code></td>
+<td><code>input</code></td>
+</tr>
+<tr>
+<td>The answer</td>
+<td>LLM step <code>chat</code></td>
+<td><code>post</code></td>
+<td><code>output</code> (the question is in <code>input</code>)</td>
+</tr>
+<tr>
+<td>A tool Claude runs</td>
+<td>Tool step named after the tool: <code>Bash</code>, <code>Read</code>, <code>mcp__server__tool</code></td>
+<td><code>pre</code></td>
+<td><code>input.&lt;argument&gt;</code></td>
+</tr>
+<tr>
+<td>A tool's result</td>
+<td>The same tool step</td>
+<td><code>post</code></td>
+<td><code>output</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>context.&lt;name&gt;</code> carries facts about the session: <code>project</code>, <code>permission_mode</code>, <code>model</code>, <code>surface</code>, <code>agent_type</code>, and anything you list under <code>[context]</code> in <code>config.toml</code>.</p>
+<h2 id="add-another-check-cisco-ai-defense-cisco-duo-anything-with-an-api">Add another check: Cisco AI Defense, Cisco Duo, anything with an API</h2>
+<p>A check is one Python class and one block of settings. <code>examples/example_inspector.py</code> is a working template: copy it, rename the class, and replace <code>_ask_service</code> with the call to the service.</p>
+<pre><code class="language-toml">[gateway]
+plugin_dirs = [&quot;~/claude-gateway/examples&quot;]     # the folder your file is in
+
+[[inspectors]]
+name = &quot;example&quot;
+type = &quot;example_inspector:ExampleInspector&quot;    # file name : class name
+enabled = true
+fail_mode = &quot;closed&quot;
+timeout_seconds = 5
+stages = [&quot;prompt&quot;, &quot;response&quot;]                # leave out to get every stage
+blocked_words = [&quot;project nightfall&quot;]          # any other key is handed to your class
+</code></pre>
+<p>Checks run in the order of their blocks. Put the block above <code>agent_observability</code> to run first, or below it to run second.</p>
+<pre><code>$ claude-gateway simulate prompt &quot;summarise the plan for Project Nightfall&quot;
+BLOCKED   (0 ms, enforce mode)
+  This mentions 'project nightfall', which is not allowed in Claude.
+  agent_observability: observe (gateway-observe-prompts [observe]) via local
+  example: deny (blocked-word [deny])
+</code></pre>
+<p>The class answers one question: is this traffic acceptable, and if not, why. The gateway does the rest: the order, the deadline, what happens when the service is down, monitor mode, redaction before your class is called, the wording Claude Code needs, and the log. Decisions made by your class are logged to Agent Observability too, as control spans named <code>&lt;check&gt;:&lt;rule&gt;</code>.</p>
+<p>The time all enabled checks may take together has to fit inside <code>hook_timeout_seconds</code> (25) less 3 seconds for the gateway itself. The gateway refuses to start with settings that do not fit, and says which number to change.</p>
+<h2 id="claude-as-the-client-value-assistant">Claude as the Client Value Assistant</h2>
+<p>In the Client Value diagram, Claude can take the Agentic System box in place of the PseudoCo Assistant: same Duo sign-in and groups, same Controls in Agent Observability, same Splunk events. It runs in one folder, <code>~/Client Value Assistant</code>, opened in the Code tab. Nothing outside that folder goes through the gateway, and the global switch has no effect on it.</p>
+<p>What happens on a turn there:</p>
+<ol>
+<li><strong>Duo sign-in.</strong> The first question of the day is refused with a one-use link. It opens Duo's Universal Prompt for <code>michael.yeack</code> (the Duo app "Claude Client Value: Sign-in"); after the push, questions go through for 12 hours.</li>
+<li><strong>Clients from Duo groups.</strong> The gateway reads the user's groups through the Duo Admin API with the assistant's own keys: <code>client-corvane</code> gives Corvane, <code>client-tavrin</code> Tavrin. A disabled or locked-out Duo user has no clients.</li>
+<li><strong>The question is checked.</strong> The assistant's own scope rules (loaded from <code>/Applications/DemoBot</code>) decide which client the question is about, whether it is work, and the skill. The stream's Controls then run on the question, under the agent <code>claude-client-value-agent</code> and its one step <code>complete_chat</code>, with the same facts the assistant sends. A refusal shows the assistant's banner and the Control's own message, and the model is never called.</li>
+<li><strong>Claude reads client files through five tools only:</strong> <code>search_files</code>, <code>get_file</code>, <code>read_workbook_table</code>, <code>read_slide_notes</code> and <code>list_files</code>, served by the gateway (<code>claude-gateway client-value mcp</code>). They see only the sites the question allows. Each call is checked against the assistant's rules: at most three files and 6,000 characters a turn, and a file labelled Restricted - Financial or Contains Personal Data opens only when the question names it. Claude's own tools (shell, files, web, agents and the rest) are switched off.</li>
+<li><strong>The answer is checked</strong> by the stream's Controls before it is shown. A deny replaces it with the response banner. A steer gets the assistant's own correction: every figure the Control finds becomes <code>[figure withheld]</code>, the Control's message goes under it, and the Controls check it again.</li>
+<li><strong>The turn is logged</strong> as the assistant logs one: events in index <code>client_value</code> on the Cloud stack, with <code>assistant=claude_code</code>, the Duo username, the real model and token counts; and a trace on the Agent stream "Client Value", built by the assistant's own trace code.</li>
+</ol>
+<p>Claude gets the assistant's Client Value prompt from the gateway when a session starts (the folder's SessionStart hook), not from a CLAUDE.md: the folder denies the Read tool, and Claude Code 2.1.335 and later do not load a CLAUDE.md in a folder where Read is denied.</p>
+<p>If the gateway is not running, the folder fails closed: questions and file tools are refused and answers are withheld until <code>claude-gateway start</code>.</p>
+<p><strong>What differs from the PseudoCo Assistant:</strong></p>
+<ul>
+<li>Claude decides what to search and read. The assistant follows a fixed plan (search each site, read the top hits); here the same caps and file rules are applied to whatever Claude asks for.</li>
+<li>Only the stream's Controls run. The assistant's other guards in front of the model (its policy engine, Cisco AI Defense, NeMo Guardrails and the Identity Risk Gate, where the assistant has them on) do not.</li>
+<li>When the Controls cannot be reached, the turn goes ahead, as the assistant's default does (<code>controls_fail_open = true</code>). Set it to <code>false</code> to refuse instead.</li>
+<li>Claude sees more than the assistant's model does: Claude Code tells it today's date, and it sees the search listing (file names, dates, labels). Agent Observability's Context Adherence scores the answer against the file text alone, so anything taken from the date or the listing counts as unsupported. The folder's instructions therefore tell Claude to say only what the file text says: no overdue or due-today notes, no details from search results, no extra notes or offers. The gateway gives that rule at session start and again with every question, so a session opened before a change still gets it.</li>
+<li>A turn costs more. Claude Code sends its system prompt and every tool it has with each model call, and an answer takes several calls. The first real turn sent about 83,000 tokens a call (368,568 in all), most of it the desktop app's own tools and your other connectors; the assistant's turns use about 1,500 to 2,500. The folder now keeps those out: <code>allowedMcpServers</code> loads only <code>client-files</code>, deny rules take every other MCP tool out of Claude's context (generated by <code>other_mcp_denies</code> in <code>client_value/cli.py</code>), and <code>ENABLE_TOOL_SEARCH=false</code> loads the five client-file tools up front, so there is no ToolSearch call first. The deny list also covers the app's Artifact tools (about 28,000 tokens of definitions). The app's own instructions and its connectors' instructions still go with every call; no folder setting reaches them. Most of a turn's input is read back from Claude's prompt cache (on Opus 5.5, $0.20 a million against $4 for new input), and Claude Code writes the cache at the one-hour rate (twice the input price). Priced that way the first real turn cost about $0.73, not the $1.53 its token count at the input price suggests. The events carry the split (<code>usage_cache_read_input_tokens</code>, <code>usage_cache_creation_input_tokens</code>, <code>usage_cache_creation_1h_input_tokens</code>, inside <code>usage_input_tokens</code>), and TA-client-value 0.1.5 prices each part at its own rate. The trace in Agent Observability still counts all of it as input: the SDK call has no field for cached tokens.</li>
+</ul>
+<p><strong>Setting it up.</strong> These are your steps:</p>
+<ol>
+<li>In the Duo Admin Panel, add the user <code>michael.yeack</code> to the group <code>client-corvane</code>, and enrol Duo Mobile.</li>
+<li>Create a Duo Web SDK application named "Claude Client Value: Sign-in", with the redirect address <code>http://localhost:8787/cv/duo/callback</code>.</li>
+<li>Copy the keys in, without them passing through anything else:</li>
+</ol>
+<pre><code class="language-bash">claude-gateway client-value keys
+</code></pre>
+<ol start="4">
+<li>Open <code>~/Client Value Assistant</code> in the Code tab, trust it when asked, and approve the <code>client-files</code> server if asked.</li>
+</ol>
+<p><code>claude-gateway client-value find-duo-user --email &lt;address&gt;</code> looks the user up in Duo and changes nothing. <code>claude-gateway client-value setup-folder</code> writes the folder again. <code>claude-gateway client-value status</code> shows the sign-in, the Controls, the events and the traces.</p>
+<p>The settings are the <code>[client_value]</code> block in <code>config.toml</code>. The Duo values are in <code>secrets.env</code> under <code>DUO_API_HOST</code>, <code>DUO_ADMIN_IKEY</code>, <code>DUO_ADMIN_SKEY</code>, <code>CLAUDE_DUO_CLIENT_ID</code> and <code>CLAUDE_DUO_CLIENT_SECRET</code>. The collector address and token stay in the assistant's lab file that <code>hec_file</code> names.</p>
+<h3 id="model-routing">Model routing</h3>
+<p>A question a route Control flags can be answered by a smaller model: Haiku 5.5 instead of the Opus 5.5 (or Fable 5.2) the session runs on. Two parts make it work:</p>
+<ul>
+<li><strong>The flag.</strong> Any Control on the stream whose name starts with <code>gateway-route-haiku-</code> and that matches the question at the pre check marks it. Such a Control observes (it neither denies nor steers), is scoped to <code>complete_chat</code> at <code>pre</code>, and is bound to the agent <code>claude-client-value-agent</code>, so the PseudoCo Assistant never meets it. A deny from another Control still refuses the question.</li>
+<li><strong>The model path.</strong> Hooks cannot change the model, so the folder's model calls have to go through the gateway too. The Code tab always sends them to Anthropic directly (a folder's settings cannot change that), so run the folder from a terminal instead:</li>
+</ul>
+<pre><code class="language-bash">claude-gateway claude
+</code></pre>
+<p>It starts the newest Claude Code on this Mac (2.1.283 or later says which calls are the conversation's) in <code>~/Client Value Assistant</code>, with the gateway as its model address and the gateway's token in a custom header. The gateway passes every call on to <code>api.anthropic.com</code> with your sign-in untouched (it is never logged), and streams the answer back as it comes. In a flagged question, each call of the conversation itself that asks for a model in <code>route_from</code> goes to <code>route_to</code> instead; titles, summaries and subagents are left alone. Settings Haiku does not take (fast mode, server-side fallbacks) are left out of the swapped call. If Haiku still refuses it, the call goes to the model asked for, and the turn says it fell back. The next question starts on the session's own model again.</p>
+<p>A swapped answer gets one line under it: <code>Answered by Haiku 5.5 (gateway-route-haiku-…).</code> The turn's event carries both models (<code>requested_model</code>, <code>response_model</code>) and <code>model_route</code> (<code>swapped</code>, <code>would_swap</code>, <code>fell_back</code>), so the AI Spend panels price it at Haiku's rate. Its trace names both models on every span, and its Control step names the route Control.</p>
+<p>Routing is off until you set it in <code>[client_value]</code> and restart the gateway:</p>
+<pre><code class="language-toml">routing = &quot;monitor&quot;            # off | monitor (log what would be swapped, swap nothing) | on
+route_from = [&quot;claude-opus-5-5&quot;, &quot;claude-fable-5-2&quot;]
+route_to = &quot;claude-haiku-5-5&quot;
+route_prefix = &quot;gateway-route-haiku-&quot;
+</code></pre>
+<p>To try it before any route Control exists, <code>claude-gateway client-value route-next</code> flags the folder's next question, once. On this network Cisco Secure Access re-signs <code>api.anthropic.com</code>; the gateway trusts the CA file Claude Code is given (<code>NODE_EXTRA_CA_CERTS</code>), or the one <code>model_ca_file</code> names. The terminal copy of Claude Code needs its own sign-in once (<code>/login</code>).</p>
+<h2 id="commands">Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>setup</code></td>
+<td>Create the folder, the settings file, the token and the hook script</td>
+</tr>
+<tr>
+<td><code>start</code>, <code>stop</code>, <code>restart</code></td>
+<td>Run the gateway on this machine. <code>start -f</code> stays in the terminal. With the login item, they go through launchd</td>
+</tr>
+<tr>
+<td><code>autostart on\|off\|status</code></td>
+<td>The macOS login item: start the gateway at login, and again if it stops</td>
+</tr>
+<tr>
+<td><code>app install\|remove</code></td>
+<td>The Claude Gateway app in <code>~/Applications</code>: opens the status page, starting the gateway first if needed</td>
+</tr>
+<tr>
+<td><code>on</code>, <code>off</code></td>
+<td>The switch</td>
+</tr>
+<tr>
+<td><code>mode enforce</code>, <code>mode monitor</code></td>
+<td>Block, or only log</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>What is on, connected and decided. <code>--json</code> for the full detail</td>
+</tr>
+<tr>
+<td><code>install</code>, <code>uninstall</code></td>
+<td>Connect Claude Code, or disconnect it. Both take <code>--dry-run</code> and <code>--settings FILE</code></td>
+</tr>
+<tr>
+<td><code>ui</code></td>
+<td>Open the status page. <code>--start</code> starts the gateway first if it is not running</td>
+</tr>
+<tr>
+<td><code>doctor</code></td>
+<td>Check the setup step by step, and say what to fix</td>
+</tr>
+<tr>
+<td><code>simulate prompt\|tool\|answer TEXT</code></td>
+<td>Run made-up traffic through the checks</td>
+</tr>
+<tr>
+<td><code>decisions</code></td>
+<td>The latest decisions. <code>-n 50</code> for more</td>
+</tr>
+<tr>
+<td><code>ao check\|stream\|controls\|remove</code></td>
+<td>Agent Observability setup</td>
+</tr>
+<tr>
+<td><code>client-value keys\|find-duo-user\|setup-folder\|mcp\|status\|route-next</code></td>
+<td>Claude as the Client Value Assistant: Duo keys, a read-only Duo lookup, the folder, its tool server, its status, and a one-question routing test</td>
+</tr>
+<tr>
+<td><code>claude [-- ARGS]</code></td>
+<td>Claude Code in the Client Value Assistant folder, its model calls through the gateway (for model routing). <code>--claude PATH</code> picks the program</td>
+</tr>
+</tbody>
+</table>
+<h2 id="where-things-are">Where things are</h2>
+<table>
+<thead>
+<tr>
+<th>Place</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>~/claude-gateway/</code></td>
+<td>This project: source, tests, scripts, examples</td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/config.toml</code></td>
+<td>Settings. No tokens</td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/secrets.env</code></td>
+<td>Tokens. Private to you</td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/decisions.jsonl</code></td>
+<td>One line per check: stage, decision, Control, time taken</td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/turns.jsonl</code></td>
+<td>One line per finished turn, while <code>traces = "file"</code></td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/gateway.log</code></td>
+<td>The server's log. No questions, answers or tokens</td>
+</tr>
+<tr>
+<td><code>~/.claude-gateway/bin/claude-gateway-hook</code></td>
+<td>The script Claude Code's hooks call</td>
+</tr>
+<tr>
+<td><code>~/.claude/settings.json</code></td>
+<td>Claude Code's settings, where <code>install</code> adds the hooks</td>
+</tr>
+<tr>
+<td><code>~/Library/LaunchAgents/com.yeack.claude-gateway.plist</code></td>
+<td>The login item, while <code>autostart</code> is on</td>
+</tr>
+<tr>
+<td><code>~/Applications/Claude Gateway.app</code></td>
+<td>The app that opens the status page</td>
+</tr>
+<tr>
+<td><code>~/Client Value Assistant/</code></td>
+<td>The Client Value Assistant folder: its Claude Code settings and hooks, <code>.mcp.json</code> and a README</td>
+</tr>
+</tbody>
+</table>
+<p>The gateway listens on <code>127.0.0.1</code> only. Apart from the status page itself and a health probe, every request to it needs the token in <code>~/.claude-gateway/token</code>, which only you can read.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong>A withheld answer is not shown; it is not erased.</strong> The check replaces what is displayed. The original stays in Claude Code's transcript file on disk and in the model's own memory of the conversation, and Claude Code's verbose mode shows it.</li>
+<li><strong>Answers appear all at once.</strong> In the terminal the gateway holds an answer until the whole of it has passed, so a failing answer never appears in part. You lose the word-by-word streaming while the switch is on in enforce mode.</li>
+<li><strong>A question can be blocked, not edited.</strong> Hooks cannot rewrite what you typed.</li>
+<li><strong>Tool results are not checked by default.</strong> <code>check_tool_results = true</code> adds a check after every tool call.</li>
+<li><strong>Each check costs time</strong> on every question, tool call and answer. Starter Controls on this machine take about a millisecond. Controls in Agent Observability add a network round trip each time.</li>
+<li><strong>The gateway never approves a tool,</strong> except in the Client Value Assistant folder. Elsewhere it refuses or stays silent, so Claude Code's own permission prompts work as before. In the folder it approves a client-file call it has checked, since nothing else may run there.</li>
+</ul>
+<h2 id="what-was-verified-and-what-was-not">What was verified, and what was not</h2>
+<p>Verified on this Mac:</p>
+<ul>
+<li><strong>365 automated tests</strong> pass (<code>.venv/bin/python -m pytest</code>). They include the real hook script run against a real local gateway, and the Client Value turn against the stream's five real Control definitions and the assistant's own rules.</li>
+<li><strong>The Client Value Assistant folder with the real Claude Code: 38 checks pass</strong> on 2.1.335 (the Code tab's copy); the 29 checks before model routing also pass on 2.1.215. <code>scripts/cv_live_check.py</code> writes the folder as <code>setup-folder</code> does and drives <code>claude</code> through it: no Duo sign-in, an off-topic question, a search and a read, a shell call, a steered answer, an answer naming another client, and a restricted file the question does not name; then model routing through the gateway's model path (a flagged question reaches the model as Haiku 5.5, the next ordinary one in the same session as Opus 5.5, monitor mode swaps nothing, Claude Code labels its own calls <code>main</code>, the gateway's token never leaves the gateway); then it builds each turn's trace with the assistant's own code. The tool server receives Claude's tool-use id, so every file call is tied to the hook that let it through.</li>
+<li><strong>The real Claude Code program, end to end: 38 checks pass</strong> on both versions installed here, 2.1.334 (the desktop app's copy) and 2.1.215 (the terminal's). <code>scripts/live_check.py</code> drives <code>claude</code> through every path: switch off, question blocked, credential in a question, clean answer, answer withheld, credential in an answer, tool refused, tool allowed, credential file refused, answer rewritten, monitor mode, gateway not running, Controls decided over HTTP, and a Controls server that is down.</li>
+<li><strong>The trace code against the real <code>splunk-ao</code> SDK 0.8.0</strong>, with the network answered in-process: every span is accepted, the export goes to the realm's ingest address with the ingest token, and a refused token, rejected spans and an unreachable service are each reported as "not delivered".</li>
+</ul>
+<p>Not verified, and why:</p>
+<ul>
+<li><strong>Anything against your real Agent Observability account.</strong> No tokens were used. The Controls client, the <code>ao</code> setup commands, session creation, and whether the service accepts and scores the traces were tested only against a stand-in server built from the same contract the PseudoCo Assistant uses. <code>claude-gateway ao check</code> is the first real test, and it is read-only.</li>
+<li><strong>A real model.</strong> The terminal <code>claude</code> on this Mac is signed out, so the live check uses a stand-in model that returns scripted answers. The hooks, the gateway and Claude Code itself were real. For model routing that means it is not yet known which request settings Haiku 5.5 refuses in Claude Code's calls (a refused call falls back to the model asked for), or how the session reads Haiku's turn when it moves back to Opus. The gateway's model path does reach <code>api.anthropic.com</code> through Cisco Secure Access (an unsigned call came back with Anthropic's own 401).</li>
+<li><strong>How the desktop app draws a withheld answer.</strong> The live check confirms that the app receives the notice in place of the answer. Nobody has looked at it on screen yet.</li>
+<li><strong>Word-by-word streaming in an interactive terminal.</strong> Covered by tests and by reading the two installed programs, not by a live terminal session.</li>
+<li><strong>The IDE extensions.</strong></li>
+<li><strong>The Client Value Assistant against the real services.</strong> Duo, the Controls on the stream, the Cloud stack's collector and the Agent Observability traces were stand-ins in the live check. The first real run is yours, after the Duo steps above.</li>
+</ul>
+<p>Run the live check again after Claude Code updates. Hooks are the gateway's only way in, and this is the check that they still behave as the gateway expects:</p>
+<pre><code class="language-bash">~/claude-gateway/.venv/bin/python ~/claude-gateway/scripts/live_check.py
+</code></pre>
+<p>It uses its own temporary folders and a stand-in model, and touches nothing of yours.</p>
+<h2 id="development">Development</h2>
+<pre><code class="language-bash">cd ~/claude-gateway &amp;&amp; uv pip install --python .venv/bin/python -e &quot;.[dev,ao]&quot;
+</code></pre>
+<pre><code class="language-bash">cd ~/claude-gateway &amp;&amp; .venv/bin/python -m pytest
+</code></pre>
+<pre><code class="language-bash">cd ~/claude-gateway &amp;&amp; .venv/bin/python scripts/render_readme.py
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/claude_gateway/surfaces/claude_code.py</code></td>
+<td>Turns Claude Code's hook events into checks, and decisions into what Claude Code expects</td>
+</tr>
+<tr>
+<td><code>src/claude_gateway/pipeline.py</code></td>
+<td>Runs the checks in order: deadline, fail mode, monitor mode</td>
+</tr>
+<tr>
+<td><code>src/claude_gateway/inspectors/base.py</code></td>
+<td>What a check has to implement</td>
+</tr>
+<tr>
+<td><code>src/claude_gateway/inspectors/agent_observability/</code></td>
+<td>The Agent Observability check: Controls client, starter Controls, traces, setup</td>
+</tr>
+<tr>
+<td><code>src/claude_gateway/surfaces/installer.py</code></td>
+<td>Adds and removes the hooks, and writes the hook script</td>
+</tr>
+<tr>
+<td><code>examples/example_inspector.py</code></td>
+<td>Template for a new check</td>
+</tr>
+<tr>
+<td><code>scripts/live_check.py</code></td>
+<td>The end-to-end check against the real <code>claude</code></td>
+</tr>
+<tr>
+<td><code>scripts/mock_model_api.py</code>, <code>scripts/fake_ao_server.py</code></td>
+<td>The stand-ins the live check uses</td>
+</tr>
+<tr>
+<td><code>src/claude_gateway/client_value/</code></td>
+<td>Claude as the Client Value Assistant: Duo, Controls, file tools, the turn, events, traces, the folder</td>
+</tr>
+<tr>
+<td><code>scripts/cv_live_check.py</code></td>
+<td>The end-to-end check of the Client Value Assistant folder against the real <code>claude</code></td>
+</tr>
+<tr>
+<td><code>scripts/render_readme.py</code></td>
+<td>Rebuilds <code>README.html</code> from this file</td>
+</tr>
+</tbody>
+</table>
+<p>The Agent Observability SDK is optional. Without the <code>ao</code> extra everything works except <code>traces = "splunk_ao"</code>, and the SDK tests are skipped.</p>
+</main>
+</body>
+</html>

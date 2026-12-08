@@ -1,0 +1,46 @@
+[project]
+name = "claude-gateway"
+version = "0.1.0"
+description = "Local gateway that sends Claude Code traffic through Splunk Agent Observability and other checks before Claude answers"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "starlette>=0.40,<1",
+    "uvicorn>=0.27,<1",
+    "httpx>=0.27,<0.29",
+]
+
+[project.optional-dependencies]
+# Trace logging to Splunk Agent Observability. Same versions as the PseudoCo
+# Assistant app's environment, where this SDK is proven against the tenant.
+# The OpenTelemetry packages are pinned with it: the SDK builds on their export
+# code, and that environment runs 1.38.0.
+ao = [
+    "splunk-ao==0.8.0",
+    "galileo-core==4.5.0",
+    "opentelemetry-api==1.38.0",
+    "opentelemetry-sdk==1.38.0",
+    "opentelemetry-exporter-otlp-proto-http==1.38.0",
+]
+dev = [
+    "pytest>=8",
+    "markdown>=3.5",    # scripts/render_readme.py
+]
+
+[project.scripts]
+claude-gateway = "claude_gateway.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/claude_gateway"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    # Raised inside Starlette's own test client, not by the gateway.
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
